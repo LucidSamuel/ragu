@@ -242,7 +242,13 @@ pub fn derive(
             FieldType::Gadget => {
                 quote! { #ragu_core_path::gadgets::Gadget::map(&this.#id, wm)? }
             }
-            FieldType::Phantom => quote! { ::core::marker::PhantomData },
+            FieldType::Phantom => quote! {
+                {
+                    let tmp = ::core::marker::PhantomData;
+                    is_send(&tmp);
+                    tmp
+                }
+            },
         };
         quote! { #id: #init }
     });
@@ -259,12 +265,12 @@ pub fn derive(
                     this: &#ragu_core_path::gadgets::Bound<#driver_lifetime, WM::Src, Self>,
                     wm: &mut WM,
                 ) -> #ragu_core_path::Result<#ragu_core_path::gadgets::Bound<'dst, WM::Dst, Self>> {
-                    fn is_send<T: Send>(_: &T) { }
-                    fn just<D: #ragu_core_path::drivers::DriverTypes, R: Send>(f: impl FnOnce() -> R) -> #ragu_core_path::drivers::DriverValue<D, R> {
+                    fn is_send<T: ::core::marker::Send>(_: &T) { }
+                    fn just<D: #ragu_core_path::drivers::DriverTypes, R: ::core::marker::Send>(f: impl ::core::ops::FnOnce() -> R) -> #ragu_core_path::drivers::DriverValue<D, R> {
                         <#ragu_core_path::drivers::DriverValue<D, R> as #ragu_core_path::maybe::Maybe<R>>::just(f)
                     }
 
-                    Ok(#struct_ident {
+                    ::core::result::Result::Ok(#struct_ident {
                         #( #gadget_impl_inits, )*
                     })
                 }
@@ -275,7 +281,7 @@ pub fn derive(
                     b: &#ragu_core_path::gadgets::Bound<#driver_lifetime, D2, Self>,
                 ) -> #ragu_core_path::Result<()> {
                     #( #equality_calls; )*
-                    Ok(())
+                    ::core::result::Result::Ok(())
                 }
             }
         }
@@ -289,6 +295,40 @@ pub fn derive(
         #gadgetkind_impl
     })
 }
+
+/// The `Send` checks in the derived `map_gadget` back an `unsafe impl`, so
+/// they must not resolve `Ok` or `Send` at the derive site. Here a caller-side
+/// `Ok` retypes the phantom field and a caller-side `Send` holds for every
+/// type; the derive has to reject the gadget regardless.
+///
+/// ```compile_fail,E0277
+/// use core::marker::PhantomData;
+///
+/// use ragu_core::{Result, drivers::Driver, gadgets::Gadget};
+///
+/// #[allow(non_snake_case)]
+/// fn Ok<'dr, D: Driver<'dr>, C: 'static>(
+///     x: ShadowedPhantom<'dr, D, ()>,
+/// ) -> Result<ShadowedPhantom<'dr, D, C>> {
+///     core::result::Result::Ok(ShadowedPhantom {
+///         wire: x.wire,
+///         marker: PhantomData,
+///     })
+/// }
+///
+/// trait Send {}
+/// impl<T> Send for T {}
+///
+/// #[derive(Gadget)]
+/// struct ShadowedPhantom<'dr, D: Driver<'dr>, C: 'static> {
+///     #[ragu(wire)]
+///     wire: D::Wire,
+///     #[ragu(phantom)]
+///     marker: PhantomData<C>,
+/// }
+/// ```
+#[cfg(doctest)]
+struct ShadowedPrelude;
 
 #[cfg(test)]
 mod tests {
@@ -416,12 +456,12 @@ mod tests {
                         this: &::ragu_core::gadgets::Bound<'my_dr, WM::Src, Self>,
                         wm: &mut WM,
                     ) -> ::ragu_core::Result<::ragu_core::gadgets::Bound<'dst, WM::Dst, Self>> {
-                        fn is_send<T: Send>(_: &T) { }
-                        fn just<D: ::ragu_core::drivers::DriverTypes, R: Send>(f: impl FnOnce() -> R) -> ::ragu_core::drivers::DriverValue<D, R> {
+                        fn is_send<T: ::core::marker::Send>(_: &T) { }
+                        fn just<D: ::ragu_core::drivers::DriverTypes, R: ::core::marker::Send>(f: impl ::core::ops::FnOnce() -> R) -> ::ragu_core::drivers::DriverValue<D, R> {
                             <::ragu_core::drivers::DriverValue<D, R> as ::ragu_core::maybe::Maybe<R>>::just(f)
                         }
 
-                        Ok(Boolean {
+                        ::core::result::Result::Ok(Boolean {
                             wire: ::ragu_core::convert::WireMap::convert_wire(wm, &this.wire)?,
                             value: {
                                 use ::ragu_core::maybe::Maybe;
@@ -446,7 +486,7 @@ mod tests {
                         b: &::ragu_core::gadgets::Bound<'my_dr, D2, Self>,
                     ) -> ::ragu_core::Result<()> {
                         eq.enforce_conservative_equal(&a.wire, &b.wire)?;
-                        Ok(())
+                        ::core::result::Result::Ok(())
                     }
                 }
             ).to_string()
@@ -507,12 +547,12 @@ mod tests {
                         this: &::ragu_core::gadgets::Bound<'mydr, WM::Src, Self>,
                         wm: &mut WM,
                     ) -> ::ragu_core::Result<::ragu_core::gadgets::Bound<'dst, WM::Dst, Self>> {
-                        fn is_send<T: Send>(_: &T) { }
-                        fn just<D: ::ragu_core::drivers::DriverTypes, R: Send>(f: impl FnOnce() -> R) -> ::ragu_core::drivers::DriverValue<D, R> {
+                        fn is_send<T: ::core::marker::Send>(_: &T) { }
+                        fn just<D: ::ragu_core::drivers::DriverTypes, R: ::core::marker::Send>(f: impl ::core::ops::FnOnce() -> R) -> ::ragu_core::drivers::DriverValue<D, R> {
                             <::ragu_core::drivers::DriverValue<D, R> as ::ragu_core::maybe::Maybe<R>>::just(f)
                         }
 
-                        Ok(MyGadget {
+                        ::core::result::Result::Ok(MyGadget {
                             witness_field: {
                                 use ::ragu_core::maybe::Maybe;
 
@@ -522,7 +562,11 @@ mod tests {
                             },
                             wire_field: ::ragu_core::convert::WireMap::convert_wire(wm, &this.wire_field)?,
                             map_field: ::ragu_core::gadgets::Gadget::map(&this.map_field, wm)?,
-                            phantom_field: ::core::marker::PhantomData,
+                            phantom_field: {
+                                let tmp = ::core::marker::PhantomData;
+                                is_send(&tmp);
+                                tmp
+                            },
                         })
                     }
 
@@ -540,7 +584,7 @@ mod tests {
                     ) -> ::ragu_core::Result<()> {
                         eq.enforce_conservative_equal(&a.wire_field, &b.wire_field)?;
                         eq.enforce_conservative_equal_gadget(&a.map_field, &b.map_field)?;
-                        Ok(())
+                        ::core::result::Result::Ok(())
                     }
                 }
 

@@ -324,7 +324,23 @@ pub unsafe trait GadgetKind<F: Field>: 'static {
 ///   [`DriverValue::just`](crate::maybe::Maybe::just).
 /// * `#[ragu(gadget)]` can be used to explicitly mark gadget fields, but is
 ///   optional since this is the default behavior.
-/// * `#[ragu(phantom)]` for `PhantomData` fields.
+/// * `#[ragu(phantom)]` for `PhantomData` fields, whose type must be [`Send`]
+///   for every driver.
+///
+/// For example, a phantom field over an unbounded type parameter is rejected
+/// at compile time:
+///
+/// ```compile_fail,E0277
+/// # use core::marker::PhantomData;
+/// # use ragu_core::{drivers::Driver, gadgets::Gadget};
+/// #[derive(Gadget)]
+/// struct UnboundedPhantom<'dr, D: Driver<'dr>, C: 'static> {
+///     #[ragu(wire)]
+///     wire: D::Wire,
+///     #[ragu(phantom)]
+///     marker: PhantomData<C>,
+/// }
+/// ```
 ///
 /// The macro assumes by default that the driver type is `D` and determines the
 /// lifetime by analyzing the bounds. It is possible to override the default
